@@ -18,7 +18,7 @@ index 866bfa3..079f444 100644
  	nightlyImplementation libs.leakcanary.android
  	debugImplementation libs.workinspector
 diff --git a/app/src/main/kotlin/org/koitharu/kotatsu/reader/text/TextReaderActivity.kt b/app/src/main/kotlin/org/koitharu/kotatsu/reader/text/TextReaderActivity.kt
-index 0c80408..d646161 100644
+index 0c80408..b8e707c 100644
 --- a/app/src/main/kotlin/org/koitharu/kotatsu/reader/text/TextReaderActivity.kt
 +++ b/app/src/main/kotlin/org/koitharu/kotatsu/reader/text/TextReaderActivity.kt
 @@ -59,6 +59,8 @@ import kotlinx.coroutines.launch
@@ -103,7 +103,7 @@ index 0c80408..d646161 100644
  		activeMark = null
  		speakingBlock = -1
  		speakingRange = null
-@@ -1083,9 +1121,85 @@ class TextReaderActivity : BaseFullscreenActivity<ActivityTextReaderBinding>(),
+@@ -1083,9 +1121,91 @@ class TextReaderActivity : BaseFullscreenActivity<ActivityTextReaderBinding>(),
  				toEnd = toEnd,
  				mark = mark,
  			)
@@ -144,7 +144,13 @@ index 0c80408..d646161 100644
 +				throw e
 +			} catch (e: Exception) {
 +				bar.dismiss()
-+				Toast.makeText(this@TextReaderActivity, R.string.translate_failed, Toast.LENGTH_LONG).show()
++				e.printStackTrace()
++				val detail = "${e.javaClass.simpleName}: ${e.message.orEmpty()}".take(160)
++				Toast.makeText(
++					this@TextReaderActivity,
++					getString(R.string.translate_failed) + "\n(" + detail + ")",
++					Toast.LENGTH_LONG,
++				).show()
 +				return@launch
 +			}
 +			bar.dismiss()
@@ -191,7 +197,7 @@ index 0c80408..d646161 100644
  		chapter: NativeChapter,
 diff --git a/app/src/main/kotlin/org/koitharu/kotatsu/reader/translate/NovelTranslator.kt b/app/src/main/kotlin/org/koitharu/kotatsu/reader/translate/NovelTranslator.kt
 new file mode 100644
-index 0000000..2733f1e
+index 0000000..df3ae03
 --- /dev/null
 +++ b/app/src/main/kotlin/org/koitharu/kotatsu/reader/translate/NovelTranslator.kt
 @@ -0,0 +1,135 @@
@@ -250,7 +256,7 @@ index 0000000..2733f1e
 +				coroutineContext.ensureActive()
 +				val block = chapter.blocks[i]
 +				result[i] = block.copy(text = translateText(translator, block.text), spans = emptyList())
-+				onProgress(n + 1, indexes.size)
++				withContext(Dispatchers.Main) { onProgress(n + 1, indexes.size) }
 +			}
 +			val translated = chapter.copy(
 +				blocks = result,
@@ -281,7 +287,7 @@ index 0000000..2733f1e
 +			TranslatorOptions.Builder().setSourceLanguage(source).setTargetLanguage(target).build(),
 +		)
 +		try {
-+			onModelDownload?.invoke("$source → $target")
++			onModelDownload?.let { callback -> withContext(Dispatchers.Main) { callback("$source → $target") } }
 +			translator.downloadModelIfNeeded(DownloadConditions.Builder().build()).await()
 +		} catch (e: Throwable) {
 +			translator.close()
@@ -332,7 +338,7 @@ index 0000000..2733f1e
 +}
 diff --git a/app/src/main/kotlin/org/koitharu/kotatsu/reader/translate/PageTranslator.kt b/app/src/main/kotlin/org/koitharu/kotatsu/reader/translate/PageTranslator.kt
 new file mode 100644
-index 0000000..cb96061
+index 0000000..54830db
 --- /dev/null
 +++ b/app/src/main/kotlin/org/koitharu/kotatsu/reader/translate/PageTranslator.kt
 @@ -0,0 +1,153 @@
@@ -410,7 +416,7 @@ index 0000000..cb96061
 +			TranslatorOptions.Builder().setSourceLanguage(source).setTargetLanguage(target).build(),
 +		)
 +		try {
-+			onModelDownload?.invoke("$source → $target")
++			onModelDownload?.let { callback -> withContext(Dispatchers.Main) { callback("$source → $target") } }
 +			translator.downloadModelIfNeeded(DownloadConditions.Builder().build()).await()
 +			return found.map { (rect, text) ->
 +				TranslatedBlock(rect, text, translator.translate(text).await())
@@ -509,7 +515,7 @@ index 0000000..e122449
 +}
 diff --git a/app/src/main/kotlin/org/koitharu/kotatsu/reader/translate/TranslateController.kt b/app/src/main/kotlin/org/koitharu/kotatsu/reader/translate/TranslateController.kt
 new file mode 100644
-index 0000000..d45ba71
+index 0000000..3c3475f
 --- /dev/null
 +++ b/app/src/main/kotlin/org/koitharu/kotatsu/reader/translate/TranslateController.kt
 @@ -0,0 +1,148 @@
@@ -643,7 +649,7 @@ index 0000000..d45ba71
 +				}
 +			}.onFailure { error ->
 +				error.printStackTraceDebug()
-+				showMessage(context.getString(R.string.translate_failed))
++				showMessage(context.getString(R.string.translate_failed) + " (" + error.javaClass.simpleName + ": " + error.message.orEmpty().take(120) + ")")
 +			}
 +		}
 +		if (!found && !isAuto) {
@@ -663,10 +669,10 @@ index 0000000..d45ba71
 +}
 diff --git a/app/src/main/kotlin/org/koitharu/kotatsu/reader/translate/TranslateOverlayView.kt b/app/src/main/kotlin/org/koitharu/kotatsu/reader/translate/TranslateOverlayView.kt
 new file mode 100644
-index 0000000..b477024
+index 0000000..96b4dbf
 --- /dev/null
 +++ b/app/src/main/kotlin/org/koitharu/kotatsu/reader/translate/TranslateOverlayView.kt
-@@ -0,0 +1,141 @@
+@@ -0,0 +1,189 @@
 +package org.koitharu.kotatsu.reader.translate
 +
 +import android.content.Context
@@ -679,14 +685,16 @@ index 0000000..b477024
 +import android.text.TextPaint
 +import android.util.AttributeSet
 +import android.view.View
++import android.view.ViewGroup
 +import org.koitharu.kotatsu.reader.ui.erase.ErasePageTarget
 +import org.koitharu.kotatsu.reader.ui.pager.BasePageHolder
 +import java.util.IdentityHashMap
 +import kotlin.math.abs
 +
 +/**
-+ * Draws the translated text over the pages. It lets every touch through, and redraws each frame while something is
-+ * shown, so the text follows the page through scrolling, zooming and page turns.
++ * Keeps the translated text of the pages on screen. The text is not drawn here: each page gets a [TranslationLayer]
++ * placed inside the page's own view, next to its image. Whatever moves the page, whether scrolling, zooming or a
++ * page turn, then moves the text with it. This view itself draws nothing and lets every touch through.
 + */
 +class TranslateOverlayView @JvmOverloads constructor(
 +	context: Context,
@@ -696,33 +704,23 @@ index 0000000..b477024
 +	private class Entry(
 +		val holder: BasePageHolder<*>,
 +		val target: ErasePageTarget,
-+		val blocks: List<TranslatedBlock>,
++		val layer: TranslationLayer,
 +	)
 +
-+	private class CachedLayout(val width: Int, val height: Int, val layout: StaticLayout)
-+
-+	private companion object {
-+		const val MAX_ENTRIES = 6
-+	}
-+
 +	private val entries = ArrayList<Entry>()
-+	private val layouts = IdentityHashMap<TranslatedBlock, CachedLayout>()
-+	private val density = resources.displayMetrics.density
-+	private val boxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(238, 255, 255, 255) }
-+	private val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(20, 20, 20) }
-+	private val box = RectF()
-+	private val location = IntArray(2)
 +
 +	val isShowing: Boolean
 +		get() = entries.isNotEmpty()
 +
 +	fun show(holder: BasePageHolder<*>, target: ErasePageTarget, blocks: List<TranslatedBlock>) {
-+		entries.removeAll { it.target.page.id == target.page.id }
-+		entries += Entry(holder, target, blocks)
++		val parent = target.imageView.parent as? ViewGroup ?: return
++		entries.filter { it.target.page.id == target.page.id }.forEach { remove(it) }
++		val layer = TranslationLayer(context, holder, target, blocks)
++		parent.addView(layer, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
++		entries += Entry(holder, target, layer)
 +		while (entries.size > MAX_ENTRIES) {
-+			layouts.keys.removeAll(entries.removeAt(0).blocks.toSet())
++			remove(entries.first())
 +		}
-+		invalidate()
 +	}
 +
 +	/** Whether this page already has its translation on screen. */
@@ -731,73 +729,125 @@ index 0000000..b477024
 +
 +	/** Drops translations of pages their holders have moved on from. */
 +	fun pruneStale() {
-+		entries.removeAll { it.holder.boundData?.id != it.target.page.id }
++		entries.filter { it.holder.boundData?.id != it.target.page.id }.forEach { remove(it) }
 +	}
 +
 +	fun clear() {
-+		entries.clear()
-+		layouts.clear()
-+		invalidate()
++		entries.toList().forEach { remove(it) }
++	}
++
++	private fun remove(entry: Entry) {
++		(entry.layer.parent as? ViewGroup)?.removeView(entry.layer)
++		entries.remove(entry)
++	}
++
++	private companion object {
++		const val MAX_ENTRIES = 6
++	}
++}
++
++/** Draws one page's translated text, in the coordinates of that page's image view. */
++internal class TranslationLayer(
++	context: Context,
++	private val holder: BasePageHolder<*>,
++	private val target: ErasePageTarget,
++	private val blocks: List<TranslatedBlock>,
++) : View(context) {
++
++	private class Fitted(
++		val width: Float,
++		val height: Float,
++		val boxWidth: Float,
++		val boxHeight: Float,
++		val layout: StaticLayout,
++	)
++
++	private val density = resources.displayMetrics.density
++	private val padding = 3f * density
++	private val boxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(240, 255, 255, 255) }
++	private val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(20, 20, 20) }
++	private val layouts = IdentityHashMap<TranslatedBlock, Fitted>()
++	private val box = RectF()
++
++	init {
++		isClickable = false
++		isFocusable = false
++		importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
 +	}
 +
 +	override fun onDraw(canvas: Canvas) {
-+		if (entries.isEmpty()) return
-+		getLocationOnScreen(location)
-+		val margin = 3f * density
-+		for (entry in entries) {
-+			// The holder may have been recycled for another page since the text was found
-+			if (entry.holder.boundData?.id != entry.target.page.id) continue
-+			for (block in entry.blocks) {
-+				val a = entry.target.sourceToScreen(block.rect.left, block.rect.top) ?: continue
-+				val b = entry.target.sourceToScreen(block.rect.right, block.rect.bottom) ?: continue
-+				box.set(
-+					minOf(a.x, b.x) - location[0] - margin,
-+					minOf(a.y, b.y) - location[1] - margin,
-+					maxOf(a.x, b.x) - location[0] + margin,
-+					maxOf(a.y, b.y) - location[1] + margin,
-+				)
-+				if (box.right < 0 || box.bottom < 0 || box.left > width || box.top > height) continue
-+				drawBlock(canvas, block)
++		// The holder may have been reused for another page since the text was found
++		if (holder.boundData?.id != target.page.id) return
++		val image = target.imageView
++		val offsetX = (image.left - left).toFloat()
++		val offsetY = (image.top - top).toFloat()
++		for (block in blocks) {
++			val a = target.sourceToView(block.rect.left, block.rect.top) ?: continue
++			val b = target.sourceToView(block.rect.right, block.rect.bottom) ?: continue
++			val left = minOf(a.x, b.x) + offsetX
++			val top = minOf(a.y, b.y) + offsetY
++			val width = abs(b.x - a.x)
++			val height = abs(b.y - a.y)
++			if (left + width < 0 || top + height < 0 || left > this.width || top > this.height) continue
++			if (width < 8f || height < 8f) continue
++			var fitted = layouts[block]
++			if (fitted == null || abs(fitted.width - width) > 2f || abs(fitted.height - height) > 2f) {
++				fitted = fit(block.translated, width, height)
++				layouts[block] = fitted
 +			}
++			// A translation can need more room than the text it replaces, so the box grows around its centre
++			val extraX = (fitted.boxWidth - width) / 2f
++			val extraY = (fitted.boxHeight - height) / 2f
++			box.set(left - extraX, top - extraY, left + width + extraX, top + height + extraY)
++			val radius = 6f * density
++			canvas.drawRoundRect(box, radius, radius, boxPaint)
++			val save = canvas.save()
++			canvas.clipRect(box)
++			canvas.translate(box.left + padding, box.top + (box.height() - fitted.layout.height) / 2f)
++			fitted.layout.draw(canvas)
++			canvas.restoreToCount(save)
 +		}
 +		postInvalidateOnAnimation()
 +	}
 +
-+	private fun drawBlock(canvas: Canvas, block: TranslatedBlock) {
-+		val padding = 3f * density
-+		val w = (box.width() - padding * 2).toInt()
-+		val h = (box.height() - padding * 2).toInt()
-+		if (w < 8 || h < 8) return
-+		var cached = layouts[block]
-+		if (cached == null || abs(cached.width - w) > 2 || abs(cached.height - h) > 2) {
-+			cached = CachedLayout(w, h, fitText(block.translated, w, h))
-+			layouts[block] = cached
-+		}
-+		val radius = 6f * density
-+		canvas.drawRoundRect(box, radius, radius, boxPaint)
-+		val save = canvas.save()
-+		canvas.clipRect(box)
-+		canvas.translate(box.left + padding, box.top + padding)
-+		cached.layout.draw(canvas)
-+		canvas.restoreToCount(save)
++	override fun onAttachedToWindow() {
++		super.onAttachedToWindow()
++		postInvalidateOnAnimation()
 +	}
 +
-+	/** The biggest text size at which [text] still fits the box, within a sensible range. */
-+	private fun fitText(text: String, width: Int, height: Int): StaticLayout {
-+		var low = 7f * density
-+		var high = 26f * density
-+		var best = build(text, width, low)
-+		repeat(7) {
-+			val mid = (low + high) / 2f
-+			val layout = build(text, width, mid)
-+			if (layout.height <= height) {
-+				best = layout
-+				low = mid
-+			} else {
-+				high = mid
++	/**
++	 * The biggest text that fits. When even small text does not fit the box the text came from, the box is
++	 * grown a step at a time, up to twice its size, before the text is allowed to be cut.
++	 */
++	private fun fit(text: String, width: Float, height: Float): Fitted {
++		val minSize = 8f * density
++		val maxSize = 26f * density
++		var boxWidth = width
++		var boxHeight = height
++		for (factor in GROWTH) {
++			boxWidth = width * factor
++			boxHeight = height * factor
++			val innerWidth = (boxWidth - padding * 2).toInt().coerceAtLeast(8)
++			val innerHeight = boxHeight - padding * 2
++			if (build(text, innerWidth, minSize).height <= innerHeight) {
++				var low = minSize
++				var high = maxSize
++				var best = build(text, innerWidth, low)
++				repeat(7) {
++					val mid = (low + high) / 2f
++					val layout = build(text, innerWidth, mid)
++					if (layout.height <= innerHeight) {
++						best = layout
++						low = mid
++					} else {
++						high = mid
++					}
++				}
++				return Fitted(width, height, boxWidth, boxHeight, best)
 +			}
 +		}
-+		return best
++		val innerWidth = (boxWidth - padding * 2).toInt().coerceAtLeast(8)
++		return Fitted(width, height, boxWidth, boxHeight, build(text, innerWidth, minSize))
 +	}
 +
 +	private fun build(text: String, width: Int, sizePx: Float): StaticLayout {
@@ -806,6 +856,10 @@ index 0000000..b477024
 +			.setAlignment(Layout.Alignment.ALIGN_CENTER)
 +			.setIncludePad(false)
 +			.build()
++	}
++
++	private companion object {
++		val GROWTH = floatArrayOf(1f, 1.25f, 1.5f, 1.8f, 2.2f)
 +	}
 +}
 diff --git a/app/src/main/kotlin/org/koitharu/kotatsu/reader/translate/TranslateSettings.kt b/app/src/main/kotlin/org/koitharu/kotatsu/reader/translate/TranslateSettings.kt
@@ -988,6 +1042,27 @@ index ac476ab..7afa3bd 100644
  			else -> false
  		}
  	}
+diff --git a/app/src/main/kotlin/org/koitharu/kotatsu/reader/ui/erase/ErasePageTarget.kt b/app/src/main/kotlin/org/koitharu/kotatsu/reader/ui/erase/ErasePageTarget.kt
+index bf780b3..47c283f 100644
+--- a/app/src/main/kotlin/org/koitharu/kotatsu/reader/ui/erase/ErasePageTarget.kt
++++ b/app/src/main/kotlin/org/koitharu/kotatsu/reader/ui/erase/ErasePageTarget.kt
+@@ -49,6 +49,16 @@ class ErasePageTarget(
+ 		return source
+ 	}
+ 
++	/** The image view this page is drawn in. */
++	val imageView: SubsamplingScaleImageView
++		get() = view
++
++	/** Like [sourceToScreen], but in the image view's own pixels, so something drawn inside the page follows it. */
++	fun sourceToView(sourceX: Float, sourceY: Float): PointF? {
++		val visibleY = mask?.toVisible(sourceY.toInt())?.toFloat() ?: sourceY
++		return view.sourceToViewCoord(sourceX - offsetX, visibleY - offsetY)
++	}
++
+ 	fun sourceToScreen(sourceX: Float, sourceY: Float): PointF? {
+ 		val visibleY = mask?.toVisible(sourceY.toInt())?.toFloat() ?: sourceY
+ 		val local = view.sourceToViewCoord(sourceX - offsetX, visibleY - offsetY) ?: return null
 diff --git a/app/src/main/kotlin/org/koitharu/kotatsu/settings/TranslationSettingsFragment.kt b/app/src/main/kotlin/org/koitharu/kotatsu/settings/TranslationSettingsFragment.kt
 new file mode 100644
 index 0000000..6888f18
