@@ -17,6 +17,15 @@ jobs:
       - name: Apply translate patch
         run: git apply --verbose kotatsu-redo-translate.patch
 
+      # The repository ignores app/schemas, which Room needs for the old-version
+      # migrations of the hidden-images database, so a fresh clone cannot build.
+      # A fresh install starts at the latest version and needs none of them.
+      - name: Drop auto-migrations that need the missing schema files
+        run: |
+          perl -0pi -e 's/\tautoMigrations = \[.*?\n\t\],\n//s' \
+            app/src/main/kotlin/org/koitharu/kotatsu/reader/data/erase/HiddenImagesDatabase.kt
+          grep -n "@Database" -A4 app/src/main/kotlin/org/koitharu/kotatsu/reader/data/erase/HiddenImagesDatabase.kt
+
       - name: Build debug APK
         run: ./gradlew assembleDebug --no-daemon
 
