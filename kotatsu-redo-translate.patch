@@ -191,7 +191,7 @@ index 0c80408..d646161 100644
  		chapter: NativeChapter,
 diff --git a/app/src/main/kotlin/org/koitharu/kotatsu/reader/translate/NovelTranslator.kt b/app/src/main/kotlin/org/koitharu/kotatsu/reader/translate/NovelTranslator.kt
 new file mode 100644
-index 0000000..5e51b25
+index 0000000..2733f1e
 --- /dev/null
 +++ b/app/src/main/kotlin/org/koitharu/kotatsu/reader/translate/NovelTranslator.kt
 @@ -0,0 +1,135 @@
@@ -291,7 +291,7 @@ index 0000000..5e51b25
 +	}
 +
 +	private suspend fun translateText(translator: Translator, text: String): String =
-+		chunk(text).joinToString(" ") { translator.translate(it.trim()).await() }.trim()
++		chunk(text).map { translator.translate(it.trim()).await() }.joinToString(" ").trim()
 +
 +	private suspend fun detectLanguage(text: String, declared: String?): String? {
 +		val tag = runCatching { LanguageIdentification.getClient().identifyLanguage(text).await() }.getOrNull()
@@ -1028,6 +1028,23 @@ index 0000000..6888f18
 +		}
 +	}
 +}
+diff --git a/app/src/main/res/layout-w600dp-land/activity_reader.xml b/app/src/main/res/layout-w600dp-land/activity_reader.xml
+index 565c090..694f695 100644
+--- a/app/src/main/res/layout-w600dp-land/activity_reader.xml
++++ b/app/src/main/res/layout-w600dp-land/activity_reader.xml
+@@ -117,6 +117,12 @@
+ 
+ 	</LinearLayout>
+ 
++	<org.koitharu.kotatsu.reader.translate.TranslateOverlayView
++		android:id="@+id/translateOverlay"
++		android:layout_width="match_parent"
++		android:layout_height="match_parent"
++		android:elevation="1000dp" />
++
+ 	<org.koitharu.kotatsu.reader.ui.erase.EraseOverlayView
+ 		android:id="@+id/eraseOverlay"
+ 		android:layout_width="match_parent"
 diff --git a/app/src/main/res/layout/activity_reader.xml b/app/src/main/res/layout/activity_reader.xml
 index 733b9bf..13e6ada 100644
 --- a/app/src/main/res/layout/activity_reader.xml
